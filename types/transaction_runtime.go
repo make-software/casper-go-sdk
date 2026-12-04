@@ -121,13 +121,25 @@ func (t TransactionRuntime) serializedFieldLengths() []int {
 	return []int{}
 }
 
+// vmCasperV2JSON mirrors casper-types `TransactionRuntimeParams::VmCasperV2`,
+// where seed is `Option<[u8; 32]>` and is encoded as a JSON array of numbers.
+type vmCasperV2JSON struct {
+	TransferredValue uint64    `json:"transferred_value"`
+	Seed             *[32]byte `json:"seed"`
+}
+
 func (t TransactionRuntime) MarshalJSON() ([]byte, error) {
 	if t.VmCasperV1 != nil {
 		return json.Marshal("VmCasperV1")
 	}
 
 	if t.VmCasperV2 != nil {
-		return json.Marshal(t.VmCasperV2)
+		v2 := vmCasperV2JSON{TransferredValue: t.VmCasperV2.TransferredValue}
+		if t.VmCasperV2.Seed != nil {
+			seed := [32]byte(*t.VmCasperV2.Seed)
+			v2.Seed = &seed
+		}
+		return json.Marshal(map[string]vmCasperV2JSON{"VmCasperV2": v2})
 	}
 
 	return nil, errors.New("unknown target runtime type")
@@ -141,13 +153,15 @@ func (t *TransactionRuntime) UnmarshalJSON(data []byte) error {
 	}
 
 	var runtime struct {
-		VmCasperV2 *struct {
-			Seed             *key.Hash `json:"seed,omitempty"`
-			TransferredValue uint64    `json:"transferred_value"`
-		} `json:"VmCasperV2"`
+		VmCasperV2 *vmCasperV2JSON `json:"VmCasperV2"`
 	}
 	if err := json.Unmarshal(data, &runtime); err == nil && runtime.VmCasperV2 != nil {
-		t.VmCasperV2 = runtime.VmCasperV2
+		var seed *key.Hash
+		if runtime.VmCasperV2.Seed != nil {
+			hash := key.Hash(*runtime.VmCasperV2.Seed)
+			seed = &hash
+		}
+		*t = NewVmCasperV2TransactionRuntime(runtime.VmCasperV2.TransferredValue, seed)
 		return nil
 	}
 

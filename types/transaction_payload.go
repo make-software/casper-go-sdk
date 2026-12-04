@@ -1,7 +1,9 @@
 package types
 
 import (
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 
 	"github.com/make-software/casper-go-sdk/v2/types/serialization"
 	"github.com/make-software/casper-go-sdk/v2/types/serialization/encoding"
@@ -23,8 +25,18 @@ const (
 	SchedulingMapKey
 )
 
+const (
+	NamedArgsTag     byte = 0
+	BytesReprArgsTag byte = 1
+)
+
+var ErrEmptyTransactionArgs = errors.New("transaction args are empty: either Named or Bytesrepr must be set")
+
+// NamedArgs represents TransactionArgs of TransactionV1. Exactly one of the variants must be set:
+// Args (`Named`, runtime args) or BytesRepr (`Bytesrepr`, raw bytes, used e.g. by VmCasperV2 transactions).
 type NamedArgs struct {
-	Args *Args `json:"Named,omitempty"`
+	Args      *Args     `json:"Named,omitempty"`
+	BytesRepr *HexBytes `json:"Bytesrepr,omitempty"`
 }
 
 func NewNamedArgs(args *Args) NamedArgs {
@@ -33,18 +45,40 @@ func NewNamedArgs(args *Args) NamedArgs {
 	}
 }
 
+func NewBytesReprArgs(bytes []byte) NamedArgs {
+	hexBytes := HexBytes(bytes)
+	return NamedArgs{
+		BytesRepr: &hexBytes,
+	}
+}
+
+func (n NamedArgs) IsNamed() bool {
+	return n.Args != nil
+}
+
+func (n NamedArgs) IsBytesRepr() bool {
+	return n.BytesRepr != nil
+}
+
 func (n NamedArgs) SerializedLength() int {
-	return n.Args.SerializedLength()
+	bytes, _ := n.Bytes()
+	return len(bytes)
 }
 
 func (n NamedArgs) Bytes() ([]byte, error) {
-	argsBytes, err := n.Args.Bytes()
-	if err != nil {
-		return nil, err
+	switch {
+	case n.Args != nil:
+		argsBytes, err := n.Args.Bytes()
+		if err != nil {
+			return nil, err
+		}
+		return append([]byte{NamedArgsTag}, argsBytes...), nil
+	case n.BytesRepr != nil:
+		result := binary.LittleEndian.AppendUint32([]byte{BytesReprArgsTag}, uint32(len(*n.BytesRepr)))
+		return append(result, *n.BytesRepr...), nil
+	default:
+		return nil, ErrEmptyTransactionArgs
 	}
-
-	result := make([]byte, 1) // adding extra leading byte
-	return append(result, argsBytes...), nil
 }
 
 type TransactionV1Fields struct {
