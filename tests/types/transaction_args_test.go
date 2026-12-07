@@ -27,6 +27,7 @@ func Test_TransactionArgs_Bytes(t *testing.T) {
 		{"named", types.NewNamedArgs(named), append([]byte{0}, namedBytes...), nil},
 		{"bytesrepr", types.NewBytesReprArgs([]byte{0xaa, 0xbb}), []byte{1, 2, 0, 0, 0, 0xaa, 0xbb}, nil},
 		{"empty", types.NamedArgs{}, nil, types.ErrEmptyTransactionArgs},
+		{"both", types.NamedArgs{Args: named, BytesRepr: types.NewBytesReprArgs([]byte{1}).BytesRepr}, nil, types.ErrAmbiguousTransactionArgs},
 	}
 
 	for _, tt := range tests {
@@ -36,6 +37,13 @@ func Test_TransactionArgs_Bytes(t *testing.T) {
 			require.Equal(t, tt.want, got)
 		})
 	}
+
+	t.Run("bytesrepr copies input", func(t *testing.T) {
+		data := []byte{0xaa}
+		args := types.NewBytesReprArgs(data)
+		data[0] = 0xff
+		require.Equal(t, types.HexBytes{0xaa}, *args.BytesRepr)
+	})
 }
 
 func Test_TransactionV1_BytesReprArgs(t *testing.T) {

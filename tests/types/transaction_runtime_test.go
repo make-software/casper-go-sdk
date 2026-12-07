@@ -2,6 +2,7 @@ package types
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,6 +35,29 @@ func Test_TransactionRuntime_JSON(t *testing.T) {
 			var decoded types.TransactionRuntime
 			require.NoError(t, json.Unmarshal(encoded, &decoded))
 			require.Equal(t, tt.runtime, decoded)
+		})
+	}
+
+	seedTests := []struct {
+		name    string
+		seed    string
+		wantErr bool
+	}{
+		{"hex seed", `"` + seed.ToHex() + `"`, false},
+		{"short seed", `[1]`, true},
+		{"long seed", `[` + strings.Repeat("0,", 32) + `0]`, true},
+	}
+
+	for _, tt := range seedTests {
+		t.Run("decode "+tt.name, func(t *testing.T) {
+			var decoded types.TransactionRuntime
+			err := json.Unmarshal([]byte(`{"VmCasperV2":{"transferred_value":5,"seed":`+tt.seed+`}}`), &decoded)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, want, decoded)
 		})
 	}
 }
