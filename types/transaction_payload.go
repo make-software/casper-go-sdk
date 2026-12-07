@@ -1,6 +1,7 @@
 package types
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -30,7 +31,10 @@ const (
 	BytesReprArgsTag byte = 1
 )
 
-var ErrEmptyTransactionArgs = errors.New("transaction args are empty: either Named or Bytesrepr must be set")
+var (
+	ErrEmptyTransactionArgs     = errors.New("transaction args are empty: either Named or Bytesrepr must be set")
+	ErrAmbiguousTransactionArgs = errors.New("transaction args are ambiguous: only one of Named or Bytesrepr must be set")
+)
 
 // NamedArgs represents TransactionArgs of TransactionV1. Exactly one of the variants must be set:
 // Args (`Named`, runtime args) or BytesRepr (`Bytesrepr`, raw bytes, used e.g. by VmCasperV2 transactions).
@@ -45,8 +49,8 @@ func NewNamedArgs(args *Args) NamedArgs {
 	}
 }
 
-func NewBytesReprArgs(bytes []byte) NamedArgs {
-	hexBytes := HexBytes(bytes)
+func NewBytesReprArgs(data []byte) NamedArgs {
+	hexBytes := HexBytes(bytes.Clone(data))
 	return NamedArgs{
 		BytesRepr: &hexBytes,
 	}
@@ -67,6 +71,8 @@ func (n NamedArgs) SerializedLength() int {
 
 func (n NamedArgs) Bytes() ([]byte, error) {
 	switch {
+	case n.Args != nil && n.BytesRepr != nil:
+		return nil, ErrAmbiguousTransactionArgs
 	case n.Args != nil:
 		argsBytes, err := n.Args.Bytes()
 		if err != nil {

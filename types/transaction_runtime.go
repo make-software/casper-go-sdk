@@ -1,6 +1,7 @@
 package types
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -125,7 +126,34 @@ func (t TransactionRuntime) serializedFieldLengths() []int {
 // where seed is `Option<[u8; 32]>` and is encoded as a JSON array of numbers.
 type vmCasperV2JSON struct {
 	TransferredValue uint64    `json:"transferred_value"`
-	Seed             *[32]byte `json:"seed"`
+	Seed             *seedJSON `json:"seed"`
+}
+
+// seedJSON is marshaled as an array of numbers by default. On input it also accepts
+// the hex string form previously supported by the SDK.
+type seedJSON [key.ByteHashLen]byte
+
+func (s *seedJSON) UnmarshalJSON(data []byte) error {
+	var values []byte
+	if len(data) > 0 && data[0] == '"' {
+		var hexString string
+		if err := json.Unmarshal(data, &hexString); err != nil {
+			return err
+		}
+		decoded, err := hex.DecodeString(hexString)
+		if err != nil {
+			return fmt.Errorf("invalid seed: %w", err)
+		}
+		values = decoded
+	} else if err := json.Unmarshal(data, &values); err != nil {
+		return fmt.Errorf("invalid seed: %w", err)
+	}
+
+	if len(values) != key.ByteHashLen {
+		return fmt.Errorf("invalid seed length: expected %d, got %d", key.ByteHashLen, len(values))
+	}
+	copy(s[:], values)
+	return nil
 }
 
 func (t TransactionRuntime) MarshalJSON() ([]byte, error) {
@@ -136,7 +164,7 @@ func (t TransactionRuntime) MarshalJSON() ([]byte, error) {
 	if t.VmCasperV2 != nil {
 		v2 := vmCasperV2JSON{TransferredValue: t.VmCasperV2.TransferredValue}
 		if t.VmCasperV2.Seed != nil {
-			seed := [32]byte(*t.VmCasperV2.Seed)
+			seed := seedJSON(*t.VmCasperV2.Seed)
 			v2.Seed = &seed
 		}
 		return json.Marshal(map[string]vmCasperV2JSON{"VmCasperV2": v2})
